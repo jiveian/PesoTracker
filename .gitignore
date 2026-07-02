@@ -1,0 +1,19 @@
+# Local environment / secrets — never commit these
+.env
+.env.*
+docker-compose.override.yml
+*.pem
+*.key
+
+# ngrok
+ngrok.yml
+
+# n8n local data (if ever run outside Docker)
+.n8n/
+
+# OS clutter
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/

@@ -1,0 +1,312 @@
+{
+  "name": "Expense Tracker - Logger",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": ["message"],
+        "additionalFields": {}
+      },
+      "id": "a1a1a1a1-0001-4000-8000-000000000001",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [-60, 300],
+      "webhookId": "expense-tracker-webhook",
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.message.text }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "string",
+                      "operation": "notEmpty"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.message.photo }}",
+                    "rightValue": "",
+                    "operator": {
+                      "type": "array",
+                      "operation": "notEmpty"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1a1a1a1-0002-4000-8000-000000000002",
+      "name": "Text or photo?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [160, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.message.chat.id }}",
+        "text": "Send me the expense as text, e.g. \"12.50 coffee at Starbucks\", or just send a photo of the receipt.",
+        "chatId": "={{ $json.message.chat.id }}",
+        "additionalFields": {}
+      },
+      "id": "a1a1a1a1-0003-4000-8000-000000000003",
+      "name": "Ask for text or photo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [400, 520],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={{ $credentials.googleGeminiApi.apiKey }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  contents: [{\n    parts: [{\n      text: \"You extract structured expense data from a short message. Reply with ONLY a JSON object with keys: amount (number), currency (3-letter code, default PHP), category (one of: food, groceries, transport, entertainment, utilities, shopping, health, other), merchant (string or null), description (short string), expense_date (YYYY-MM-DD, use today's date \" + $now.toFormat('yyyy-MM-dd') + \" if not mentioned). No prose, no markdown fences, JSON only.\\n\\nMessage: \" + $json.message.text\n    }]\n  }],\n  generationConfig: { temperature: 0, responseMimeType: \"application/json\" }\n}) }}",
+        "options": {}
+      },
+      "id": "a1a1a1a1-0004-4000-8000-000000000004",
+      "name": "Parse text (Gemini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [400, 140],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Gemini API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.message.photo[$json.message.photo.length - 1].file_id }}"
+      },
+      "id": "a1a1a1a1-0009-4000-8000-000000000009",
+      "name": "Get photo file info",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [400, 340],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "=https://api.telegram.org/file/bot{{ $credentials.telegramApi.accessToken }}/{{ $json.result.file_path }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "a1a1a1a1-0010-4000-8000-000000000010",
+      "name": "Download photo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [620, 340],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "binaryToProperty",
+        "binaryPropertyName": "data",
+        "options": {
+          "destinationKey": "base64"
+        }
+      },
+      "id": "a1a1a1a1-0011-4000-8000-000000000011",
+      "name": "To base64",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [840, 340]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={{ $credentials.googleGeminiApi.apiKey }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({\n  contents: [{\n    parts: [\n      { text: \"This is a photo of a receipt. Extract structured expense data. Reply with ONLY a JSON object with keys: amount (number, the total), currency (3-letter code, default PHP), category (one of: food, groceries, transport, entertainment, utilities, shopping, health, other), merchant (string or null), description (short string), expense_date (YYYY-MM-DD, use today's date \" + $now.toFormat('yyyy-MM-dd') + \" if not visible on the receipt). No prose, no markdown fences, JSON only.\" },\n      { inline_data: { mime_type: \"image/jpeg\", data: $json.base64 } }\n    ]\n  }],\n  generationConfig: { temperature: 0, responseMimeType: \"application/json\" }\n}) }}",
+        "options": {}
+      },
+      "id": "a1a1a1a1-0012-4000-8000-000000000012",
+      "name": "Parse photo (Gemini vision)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1060, 340],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Gemini API key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "numberInputs": 2
+      },
+      "id": "a1a1a1a1-0013-4000-8000-000000000013",
+      "name": "Merge text/photo results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.1,
+      "position": [1280, 240]
+    },
+    {
+      "parameters": {
+        "jsCode": "const geminiRaw = $input.first().json;\nconst textContent = geminiRaw.candidates[0].content.parts[0].text;\nconst raw = JSON.parse(textContent);\nconst trigger = $('Telegram Trigger').first().json.message;\n\nreturn [{\n  json: {\n    amount: Number(raw.amount) || 0,\n    currency: (raw.currency || 'USD').toUpperCase(),\n    category: (raw.category || 'other').toLowerCase(),\n    merchant: raw.merchant || null,\n    description: raw.description || (trigger.text || 'Receipt photo'),\n    expense_date: raw.expense_date || new Date().toISOString().slice(0, 10),\n    raw_message: trigger.text || '[photo]',\n    telegram_user: trigger.from.username || trigger.from.first_name || 'unknown',\n    telegram_chat_id: String(trigger.chat.id)\n  }\n}];"
+      },
+      "id": "a1a1a1a1-0005-4000-8000-000000000005",
+      "name": "Normalize fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1500, 240]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "schema": {
+          "__rl": true,
+          "value": "public",
+          "mode": "list"
+        },
+        "table": {
+          "__rl": true,
+          "value": "expenses",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "amount": "={{ $json.amount }}",
+            "currency": "={{ $json.currency }}",
+            "category": "={{ $json.category }}",
+            "merchant": "={{ $json.merchant }}",
+            "description": "={{ $json.description }}",
+            "expense_date": "={{ $json.expense_date }}",
+            "raw_message": "={{ $json.raw_message }}",
+            "telegram_user": "={{ $json.telegram_user }}",
+            "telegram_chat_id": "={{ $json.telegram_chat_id }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1a1a1a1-0006-4000-8000-000000000006",
+      "name": "Insert into Postgres (Supabase)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [1720, 160],
+      "credentials": {
+        "postgres": {
+          "id": "REPLACE_ME",
+          "name": "Supabase Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Normalize fields').item.json.telegram_chat_id }}",
+        "text": "=Logged: {{ $('Normalize fields').item.json.amount }} {{ $('Normalize fields').item.json.currency }} — {{ $('Normalize fields').item.json.category }} ({{ $('Normalize fields').item.json.description }}) on {{ $('Normalize fields').item.json.expense_date }}",
+        "chatId": "={{ $('Normalize fields').item.json.telegram_chat_id }}",
+        "additionalFields": {}
+      },
+      "id": "a1a1a1a1-0008-4000-8000-000000000008",
+      "name": "Confirm reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1940, 240],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_ME",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [[{ "node": "Text or photo?", "type": "main", "index": 0 }]]
+    },
+    "Text or photo?": {
+      "main": [
+        [{ "node": "Parse text (Gemini)", "type": "main", "index": 0 }],
+        [{ "node": "Get photo file info", "type": "main", "index": 0 }],
+        [{ "node": "Ask for text or photo", "type": "main", "index": 0 }]
+      ]
+    },
+    "Parse text (Gemini)": {
+      "main": [[{ "node": "Merge text/photo results", "type": "main", "index": 0 }]]
+    },
+    "Get photo file info": {
+      "main": [[{ "node": "Download photo", "type": "main", "index": 0 }]]
+    },
+    "Download photo": {
+      "main": [[{ "node": "To base64", "type": "main", "index": 0 }]]
+    },
+    "To base64": {
+      "main": [[{ "node": "Parse photo (Gemini vision)", "type": "main", "index": 0 }]]
+    },
+    "Parse photo (Gemini vision)": {
+      "main": [[{ "node": "Merge text/photo results", "type": "main", "index": 1 }]]
+    },
+    "Merge text/photo results": {
+      "main": [[{ "node": "Normalize fields", "type": "main", "index": 0 }]]
+    },
+    "Normalize fields": {
+      "main": [[{ "node": "Insert into Postgres (Supabase)", "type": "main", "index": 0 }]]
+    },
+    "Insert into Postgres (Supabase)": {
+      "main": [[{ "node": "Confirm reply", "type": "main", "index": 0 }]]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
